@@ -1,0 +1,41 @@
+/**
+ * uni-app 全局样式变量（品牌色已对齐 V1 原型）
+ * 页面内可直接使用这些变量，无需 import 本文件
+ */
+
+/* 品牌主色 */
+$brand-primary: #4f6ef7;
+$brand-primary-2: #38bdf8;
+$brand-gradient: linear-gradient(135deg, #4f6ef7, #38bdf8);
+
+/* 标签色 */
+$tag-work: #4f6ef7;
+$tag-life: #22c55e;
+$tag-health: #f43f5e;
+$tag-grow: #a855f7;
+
+/* 文字颜色 */
+$text-1: #1f2937;
+$text-2: #6b7280;
+$text-3: #9ca3af;
+
+/* 背景与边框 */
+$bg-page: #f4f6fb;
+$bg-card: #ffffff;
+$border-line: #eef1f6;
+
+/* 圆角 */
+$radius-sm: 16rpx;
+$radius-md: 24rpx;
+$radius-lg: 32rpx;
+
+/* 兼容 uni 内置变量名 */
+$uni-color-primary: $brand-primary;
+$uni-color-success: $tag-life;
+$uni-color-warning: #f59e0b;
+$uni-color-error: $tag-health;
+$uni-text-color: $text-1;
+$uni-text-color-grey: $text-2;
+$uni-bg-color: $bg-card;
+$uni-bg-color-grey: $bg-page;
+$uni-border-color: $border-line;
