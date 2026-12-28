@@ -54,6 +54,7 @@ export const useLifeStore = defineStore('life', () => {
 			steps: [], // { text }
 			tips: '',
 			videoKeyword: '',
+			images: [], // 首图为封面；元素为本地持久路径或网络图片 URL
 			favorite: false,
 			source: 'manual', // manual | ai
 			...data,
@@ -103,6 +104,7 @@ export const useLifeStore = defineStore('life', () => {
 			sets: '', // 组数/频率建议
 			precautions: '',
 			videoKeyword: '',
+			images: [], // 首图为封面；元素为本地持久路径或网络图片 URL
 			favorite: false,
 			source: 'manual',
 			...data,

@@ -24,7 +24,11 @@
 		<!-- 列表 -->
 		<view v-if="filtered.length" class="list">
 			<view v-for="r in filtered" :key="r.id" class="card app-card" @click="openDetail(r.id)">
-				<view class="thumb"><text>🍳</text></view>
+				<view class="thumb">
+						<image v-if="coverOf(r.images)" :src="coverOf(r.images)" class="thumb-img"
+							mode="aspectFill" />
+						<text v-else>🍳</text>
+					</view>
 				<view class="info">
 					<view class="title-row">
 						<text class="title">{{ r.title }}</text>
@@ -88,6 +92,9 @@ export default {
 		if (!this.life.loaded) this.life.load();
 	},
 	methods: {
+		coverOf(images) {
+			return Array.isArray(images) && images[0] ? images[0] : '';
+		},
 		openDetail(id) {
 			uni.navigateTo({ url: `/pages/recipe/detail?id=${id}` });
 		},
@@ -215,9 +222,15 @@ export default {
 	justify-content: center;
 	margin-right: 24rpx;
 	flex-shrink: 0;
+	overflow: hidden;
 }
 .thumb text {
 	font-size: 50rpx;
+}
+.thumb-img {
+	width: 100%;
+	height: 100%;
+	border-radius: 26rpx;
 }
 .info {
 	flex: 1;

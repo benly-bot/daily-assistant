@@ -11,6 +11,11 @@
 				<input v-model="form.title" class="input" placeholder="如：番茄炒蛋" maxlength="40" />
 			</view>
 
+			<view class="field">
+				<text class="label">图片（选填，第一张为封面）</text>
+				<image-picker :images="form.images || []" @change="onImagesChange" />
+			</view>
+
 			<view class="row2">
 				<view class="field half">
 					<text class="label">分类</text>
@@ -92,6 +97,7 @@
 import { useLifeStore } from '@/stores/life.js';
 import { RECIPE_CATEGORIES, DIFFICULTY_LEVELS } from '@/constants/life.js';
 import { takeDraft } from '@/services/ai.js';
+import ImagePicker from '@/components/image-picker/image-picker.vue';
 
 function emptyForm() {
 	return {
@@ -104,11 +110,13 @@ function emptyForm() {
 		steps: [],
 		tips: '',
 		videoKeyword: '',
+		images: [],
 		source: 'manual',
 	};
 }
 
 export default {
+	components: { ImagePicker },
 	data() {
 		return {
 			id: '',
@@ -163,6 +171,9 @@ export default {
 		}
 	},
 	methods: {
+		onImagesChange(images) {
+			this.form.images = images;
+		},
 		onCatChange(e) {
 			this.form.category = this.categories[e.detail.value];
 		},

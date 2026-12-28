@@ -2,8 +2,12 @@
 	<view v-if="recipe" class="page">
 		<!-- 头部 -->
 		<view class="hero app-card">
-			<view class="hero-top">
-				<view class="thumb"><text>🍳</text></view>
+			<view v-if="cover" class="cover-wrap" @click="preview(0)">
+					<image class="hero-cover" :src="cover" mode="aspectFill" />
+					<text v-if="gallery.length > 1" class="cover-count">{{ gallery.length }} 张</text>
+				</view>
+				<view class="hero-top">
+				<view v-if="!cover" class="thumb"><text>🍳</text></view>
 				<view class="hero-info">
 					<text class="title">{{ recipe.title }}</text>
 					<text class="meta">{{ recipe.category }} · {{ recipe.difficulty }} · {{ recipe.durationMin || 30 }}分钟 ·
@@ -77,6 +81,7 @@
 import { useLifeStore } from '@/stores/life.js';
 import { useTaskStore } from '@/stores/task.js';
 import { todayStr } from '@/utils/date.js';
+import { previewImages } from '@/utils/file.js';
 
 export default {
 	data() {
@@ -100,6 +105,13 @@ export default {
 		steps() {
 			return (this.recipe?.steps || []).map((s) => (typeof s === 'string' ? s : s.text || ''));
 		},
+		gallery() {
+			const imgs = this.recipe && this.recipe.images;
+			return Array.isArray(imgs) ? imgs.filter(Boolean) : [];
+		},
+		cover() {
+			return this.gallery[0] || '';
+		},
 	},
 	async onLoad(q) {
 		this.id = q.id;
@@ -107,6 +119,9 @@ export default {
 		if (!this.taskStore.loaded) this.taskStore.load();
 	},
 	methods: {
+		preview(i) {
+			previewImages(this.gallery, i);
+		},
 		toggleFav() {
 			this.life.toggleFavRecipe(this.id);
 		},
@@ -156,6 +171,27 @@ export default {
 }
 .hero {
 	padding: 32rpx 28rpx;
+}
+.cover-wrap {
+	position: relative;
+	margin-bottom: 24rpx;
+}
+.hero-cover {
+	display: block;
+	width: 100%;
+	height: 320rpx;
+	border-radius: 24rpx;
+	background: #eef1f6;
+}
+.cover-count {
+	position: absolute;
+	right: 16rpx;
+	bottom: 16rpx;
+	padding: 4rpx 16rpx;
+	border-radius: 16rpx;
+	background: rgba(0, 0, 0, 0.55);
+	color: #ffffff;
+	font-size: 20rpx;
 }
 .hero-top {
 	display: flex;
