@@ -1,7 +1,7 @@
 {
   "name": "imageGenerate",
-  "version": "1.0.0",
-  "description": "生活库 AI 配图生成（智谱 CogView 服务端调用）",
+  "version": "1.1.0",
+  "description": "生活库 AI 配图生成（MiniMax / SiliconFlow Kolors / 智谱 CogView 服务端调用）",
   "main": "index.js",
   "dependencies": {}
 }
