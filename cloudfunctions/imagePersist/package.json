@@ -1,0 +1,9 @@
+{
+  "name": "imagePersist",
+  "version": "1.0.0",
+  "description": "下载 AI/网络远程图片并转存到 life-images PG 存储桶",
+  "main": "index.js",
+  "dependencies": {
+    "wx-server-sdk": "5.0.1-beta.1"
+  }
+}

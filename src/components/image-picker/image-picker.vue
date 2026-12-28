@@ -104,6 +104,11 @@
 import { chooseLocalImages, previewImages, isNetworkUrl } from '@/utils/file.js';
 import { searchOnlineImages } from '@/services/image-search.js';
 import { generateImage } from '@/services/image-generate.js';
+import {
+	uploadLocalImages,
+	persistRemoteImage,
+	isCloudFileId,
+} from '@/services/image-storage.js';
 
 /**
  * 生活库通用图片选择器（美食 / 运动）。
@@ -156,6 +161,8 @@ export default {
 			aiUrl: '',
 			aiError: '',
 			generating: false,
+			// AI 图确认后正在转存到云存储
+			saving: false,
 		};
 	},
 	computed: {
@@ -234,22 +241,50 @@ export default {
 				this.replaceIndex = -1;
 				return;
 			}
+
+			let paths = [];
 			try {
-				const paths = await chooseLocalImages(count);
-				if (paths && paths.length) {
-					if (replacing) {
-						this.commitImage(paths[0]);
-					} else {
-						this.emitChange(this.list.concat(paths));
-					}
-				} else {
-					this.replaceIndex = -1;
-				}
+				paths = await chooseLocalImages(count);
 			} catch (e) {
 				this.replaceIndex = -1;
 				if (e && e.errMsg && e.errMsg.indexOf('cancel') === -1) {
 					uni.showToast({ title: '选择图片失败', icon: 'none' });
 				}
+				return;
+			}
+
+			if (!paths || !paths.length) {
+				this.replaceIndex = -1;
+				return;
+			}
+
+			// 上传到云存储 life-images/<uid>/<scene>/；单张失败降级保留本机路径。
+			uni.showLoading({ title: '上传中…', mask: true });
+			let uploaded = paths;
+			let localFallback = 0;
+			try {
+				uploaded = await uploadLocalImages(paths, this.scene, (done, total) => {
+					uni.showLoading({ title: `上传 ${done}/${total}`, mask: true });
+				});
+				localFallback = uploaded.filter((v) => !isCloudFileId(v)).length;
+			} catch (e) {
+				console.warn('[image-picker] upload images failed', e);
+				localFallback = paths.length;
+			} finally {
+				uni.hideLoading();
+			}
+
+			if (replacing) {
+				this.commitImage(uploaded[0]);
+			} else {
+				this.emitChange(this.list.concat(uploaded));
+				this.replaceIndex = -1;
+			}
+
+			if (localFallback > 0) {
+				setTimeout(() => {
+					uni.showToast({ title: '部分图片仅保存在本机', icon: 'none' });
+				}, 650);
 			}
 		},
 
@@ -393,10 +428,32 @@ export default {
 				this.generating = false;
 			}
 		},
-		useAi() {
-			if (!this.aiUrl) return;
-			const replaced = this.commitImage(this.aiUrl);
+		async useAi() {
+			if (!this.aiUrl || this.saving) return;
+			this.saving = true;
+			uni.showLoading({ title: '保存到云存储…', mask: true });
+
+			let finalUrl = this.aiUrl;
+			let persisted = false;
+			try {
+				const fileId = await persistRemoteImage(this.aiUrl, this.scene);
+				finalUrl = fileId;
+				persisted = isCloudFileId(fileId);
+			} catch (e) {
+				console.warn('[image-picker] persist ai image failed, fallback to temp url', e);
+			} finally {
+				uni.hideLoading();
+				this.saving = false;
+			}
+
+			const replaced = this.commitImage(finalUrl);
 			if (replaced) this.panel = '';
+
+			if (!persisted) {
+				setTimeout(() => {
+					uni.showToast({ title: '云端转存未完成，暂存图片链接', icon: 'none' });
+				}, 650);
+			}
 		},
 		previewAi() {
 			if (this.aiUrl) previewImages([this.aiUrl], this.aiUrl);
