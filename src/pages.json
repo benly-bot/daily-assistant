@@ -48,6 +48,60 @@
 			"style": {
 				"navigationBarTitleText": "编辑档案"
 			}
+		},
+		{
+			"path": "pages/life/index",
+			"style": {
+				"navigationBarTitleText": "生活库"
+			}
+		},
+		{
+			"path": "pages/recipe/list",
+			"style": {
+				"navigationBarTitleText": "我的食谱"
+			}
+		},
+		{
+			"path": "pages/recipe/detail",
+			"style": {
+				"navigationBarTitleText": "食谱详情"
+			}
+		},
+		{
+			"path": "pages/recipe/edit",
+			"style": {
+				"navigationBarTitleText": "编辑食谱"
+			}
+		},
+		{
+			"path": "pages/exercise/list",
+			"style": {
+				"navigationBarTitleText": "运动库"
+			}
+		},
+		{
+			"path": "pages/exercise/detail",
+			"style": {
+				"navigationBarTitleText": "运动详情"
+			}
+		},
+		{
+			"path": "pages/exercise/edit",
+			"style": {
+				"navigationBarTitleText": "编辑运动"
+			}
+		},
+		{
+			"path": "pages/routine/index",
+			"style": {
+				"navigationBarTitleText": "作息规划"
+			}
+		},
+		{
+			"path": "pages/routine/block-edit",
+			"style": {
+				"navigationBarTitleText": "作息时间块"
+			}
 		}
 	],
 	"tabBar": {

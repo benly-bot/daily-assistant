@@ -1,0 +1,7 @@
+{
+  "name": "aiGenerate",
+  "version": "1.0.0",
+  "description": "生活库 AI 结构化生成（DeepSeek 服务端调用）",
+  "main": "index.js",
+  "dependencies": {}
+}

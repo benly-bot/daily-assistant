@@ -28,6 +28,25 @@
 			</view>
 		</view>
 
+		<!-- 生活库 -->
+		<view class="menu">
+			<view class="menu-item" @click="goPage('/pages/recipe/list')">
+				<text class="menu-ico">🍳</text>
+				<text class="menu-label">我的食谱</text>
+				<text class="menu-arrow">›</text>
+			</view>
+			<view class="menu-item" @click="goPage('/pages/exercise/list')">
+				<text class="menu-ico">🏃</text>
+				<text class="menu-label">运动库</text>
+				<text class="menu-arrow">›</text>
+			</view>
+			<view class="menu-item" @click="goPage('/pages/routine/index')">
+				<text class="menu-ico">🌙</text>
+				<text class="menu-label">作息规划</text>
+				<text class="menu-arrow">›</text>
+			</view>
+		</view>
+
 		<!-- 功能列表 -->
 		<view class="menu">
 			<view class="menu-item" @click="goProfile">
@@ -88,6 +107,9 @@ export default {
 	methods: {
 		goProfile() {
 			uni.navigateTo({ url: '/pages/profile/edit' });
+		},
+		goPage(url) {
+			uni.navigateTo({ url });
 		},
 		showStorage() {
 			uni.showModal({

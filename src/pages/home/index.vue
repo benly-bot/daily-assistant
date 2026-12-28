@@ -49,6 +49,28 @@
 			</view>
 		</view>
 
+		<!-- 生活库入口 -->
+		<view class="sec-title">
+			<text>生活库</text><text class="more" @click="goPage('/pages/life/index')">全部 ›</text>
+		</view>
+		<view class="app-card life-grid">
+			<view class="life-item" @click="goPage('/pages/recipe/list')">
+				<view class="life-ico food"><text>🍳</text></view>
+				<text class="life-name">美食</text>
+				<text class="life-sub">食谱做法</text>
+			</view>
+			<view class="life-item" @click="goPage('/pages/exercise/list')">
+				<view class="life-ico sport"><text>🏃</text></view>
+				<text class="life-name">运动</text>
+				<text class="life-sub">动作计划</text>
+			</view>
+			<view class="life-item" @click="goPage('/pages/routine/index')">
+				<view class="life-ico rest"><text>🌙</text></view>
+				<text class="life-name">作息</text>
+				<text class="life-sub">打卡调整</text>
+			</view>
+		</view>
+
 		<!-- 今日计划摘要 -->
 		<view class="sec-title">
 			<text>今日计划</text><text class="more" @click="goPlan">全部 {{ taskStore.todayUndoneCount }} 条 ›</text>
@@ -160,6 +182,9 @@ export default {
 		},
 		goPlan() {
 			uni.switchTab({ url: '/pages/plan/index' });
+		},
+		goPage(url) {
+			uni.navigateTo({ url });
 		},
 		goEdit(t) {
 			uni.navigateTo({ url: `/pages/task/edit?id=${t.id}` });
@@ -394,5 +419,45 @@ export default {
 	font-size: 25rpx;
 	color: $text-3;
 	padding: 20rpx 0;
+}
+.life-grid {
+	display: flex;
+	padding: 30rpx 12rpx;
+}
+.life-item {
+	flex: 1;
+	display: flex;
+	flex-direction: column;
+	align-items: center;
+}
+.life-ico {
+	width: 92rpx;
+	height: 92rpx;
+	border-radius: 28rpx;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+	margin-bottom: 14rpx;
+}
+.life-ico text {
+	font-size: 44rpx;
+}
+.life-ico.food {
+	background: rgba(244, 63, 94, 0.1);
+}
+.life-ico.sport {
+	background: rgba(34, 197, 94, 0.12);
+}
+.life-ico.rest {
+	background: rgba(99, 102, 241, 0.12);
+}
+.life-name {
+	font-size: 27rpx;
+	font-weight: 700;
+}
+.life-sub {
+	font-size: 21rpx;
+	color: $text-3;
+	margin-top: 6rpx;
 }
 </style>

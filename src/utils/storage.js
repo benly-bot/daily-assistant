@@ -1,14 +1,25 @@
 /**
  * 本地存储统一适配层
  * App 端：plus.sqlite（真 SQLite），表内以 id + JSON 数据承载，字段变更无需改表结构
- * H5 端：uni.storage 模拟同名表，保证浏览器可调试
+ * H5 / 小程序端：uni.storage 模拟同名表，保证多端可调试
  * 上层 store 只调用本模块，不感知平台差异
  */
 
 const DB_NAME = 'daily_assistant';
 const DB_PATH = `_doc/${DB_NAME}.db`;
 // 实体表（每行一条记录）
-const TABLES = ['task', 'note', 'advice', 'file_object', 'weather_snapshot'];
+const TABLES = [
+	'task',
+	'note',
+	'advice',
+	'file_object',
+	'weather_snapshot',
+	// V2 生活库
+	'recipe',
+	'exercise',
+	'routine_block',
+	'routine_checkin',
+];
 // 单例 key（整条对象，如 profile）
 const SINGLE_KEYS = ['profile', 'app_meta'];
 
@@ -80,7 +91,7 @@ async function clearApp(table) {
 	await execute(`DELETE FROM ${table}`);
 }
 
-/* ---------------- H5 端 storage 实现 ---------------- */
+/* ---------------- H5 / 小程序 storage 实现 ---------------- */
 const tableKey = (t) => `db_table_${t}`;
 const singleKey = (k) => `db_single_${k}`;
 
