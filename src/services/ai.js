@@ -7,7 +7,7 @@
  */
 
 // 微信云开发环境 ID（云开发控制台 -> 环境设置）
-const CLOUD_ENV_ID = 'daily-d1ghkhqqi5fef5032';
+const CLOUD_ENV_ID = 'daily-d1ghkhqgi5fef5032';
 
 let cloudReady = false;
 // #ifdef MP-WEIXIN
