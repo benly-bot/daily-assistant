@@ -12,7 +12,20 @@ import {
 	CLOUD_PUBLISHABLE_KEY,
 } from './cloud-config.js';
 
+// 微信云开发通道：signInWithOpenId 的 useWxCloud 模式依赖它。
+// 与 src/services/ai.js 使用同一环境，wx.cloud.init 重复调用同一环境无副作用。
+// #ifdef MP-WEIXIN
+try {
+	if (typeof wx !== 'undefined' && wx.cloud && CLOUD_ENV_ID) {
+		wx.cloud.init({ env: CLOUD_ENV_ID, traceUser: true });
+	}
+} catch (e) {
+	console.warn('[cloud-auth] wx.cloud init failed', e);
+}
+// #endif
+
 let appInstance = null;
+let authInstance = null;
 let adapterApplied = false;
 
 /** 是否完成了最基本的前端配置（环境 ID + Publishable Key） */
@@ -48,11 +61,38 @@ export function getCloudApp() {
 	return appInstance;
 }
 
-/** 兼容不同 SDK 版本中 auth 为属性或方法的情况 */
+/**
+ * 获取 Auth 实例（单例）。
+ *
+ * 注意：@cloudbase/js-sdk v3 中 app.auth 既是创建实例的工厂函数，又通过
+ * Object.assign 合并了 Auth 实例成员；不能写成 `auth.call(app)`——其 `.call`
+ * 可能被合并进来的同名实例属性覆盖，运行时会报 “auth.call is not a function”。
+ * 这里直接以 app.auth(options) 调用，并对“本身已是实例”的形态做兜底。
+ */
 function getAuth() {
+	if (authInstance) return authInstance;
+
 	const app = getCloudApp();
-	const auth = app.auth;
-	return typeof auth === 'function' ? auth.call(app) : auth;
+	if (!app) {
+		throw new Error('CloudBase 初始化失败：未获取到 app 实例');
+	}
+
+	if (typeof app.auth === 'function') {
+		try {
+			authInstance = app.auth({ persistence: 'local' });
+		} catch (e) {
+			// 个别版本 app.auth 本身就是可用的 Auth 实例（不可作为工厂调用），
+			// 调用抛错时退回直接使用该属性。
+			authInstance = app.auth;
+		}
+	} else {
+		authInstance = app.auth;
+	}
+
+	if (!authInstance) {
+		throw new Error('CloudBase Auth 初始化失败：未获取到 auth 实例');
+	}
+	return authInstance;
 }
 
 /** 从登录/会话返回结构中尽量取出用户 ID */
@@ -96,7 +136,7 @@ export async function ensureLogin() {
 	if (!sessionData || !sessionData.session) {
 		let loginRes;
 		try {
-			loginRes = await auth.signInWithOpenId();
+			loginRes = await auth.signInWithOpenId({ useWxCloud: true });
 		} catch (e) {
 			throw new Error(e.message || '微信登录失败，请重试');
 		}
