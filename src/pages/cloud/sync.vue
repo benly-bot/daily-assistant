@@ -16,6 +16,10 @@
 				<text class="status-label">当前账号</text>
 				<text class="status-value">{{ maskedUid }}</text>
 			</view>
+			<view v-if="status.loggedIn" class="status-row">
+				<text class="status-label">自动备份</text>
+				<text class="status-value">{{ autoBackup ? '开启 · 仅新增更新' : '关闭' }}</text>
+			</view>
 			<view v-if="status.lastBackupAt" class="status-row">
 				<text class="status-label">上次备份</text>
 				<text class="status-value">{{ formatTime(status.lastBackupAt) }}</text>
@@ -46,15 +50,30 @@
 
 			<block v-if="status.configured && status.loggedIn">
 				<button class="btn primary" :disabled="busy" @click="backup">
-					{{ busy && action === 'backup' ? '备份中…' : '备份本机数据到云端' }}
+					{{ busy && action === 'backup' ? '备份中…' : '备份并对齐到云端' }}
 				</button>
 				<button class="btn danger" :disabled="busy" @click="restore">
 					{{ busy && action === 'restore' ? '恢复中…' : '从云端恢复到本机' }}
 				</button>
 				<text v-if="progress" class="progress">{{ progress }}</text>
 				<text class="tip">
-					备份为合并上传，不会删除云端已有记录；恢复会先用云端数据覆盖本机对应数据，操作前建议先备份一次。
+					手动备份会以本机为准对齐云端：新增/更新会上传，本机已删除的记录也会从云端备份中移除。恢复会先用云端数据覆盖本机，操作前建议先备份一次。
 				</text>
+
+				<view class="auto-box">
+					<view class="auto-texts">
+						<text class="auto-title">自动备份</text>
+						<text class="auto-desc">
+							开启后，进入本页且距上次成功备份超过 30 分钟时，在后台静默新增/更新（不会自动删除云端记录）。
+						</text>
+					</view>
+					<switch
+						class="auto-switch"
+						:checked="autoBackup"
+						color="#4f6ef7"
+						@change="onToggleAuto"
+					/>
+				</view>
 			</block>
 		</view>
 
@@ -63,9 +82,11 @@
 			<text class="section-title">数据安全说明</text>
 			<text class="bullet">· 每条数据都带账号归属，数据库行级安全策略保证只有本人能读写。</text>
 			<text class="bullet">· 当前同步文字记录、食谱、运动、作息、档案等结构化数据。</text>
+			<text class="bullet">· 手动「备份并对齐」会同步删除云端对应旧记录，本机删除的内容恢复后不会复活。</text>
+			<text class="bullet">· 自动备份仅做新增/更新，不删除云端数据，避免本机临时空数据误清备份。</text>
+			<text class="bullet">· 更换手机或多台设备交替使用时，请先在旧设备手动备份，再在新设备恢复；备份以当前设备为准。</text>
 			<text class="bullet">· 图片/附件文件本期暂不跨设备同步，仅保留记录中的路径；换设备后图片可能无法显示。</text>
-			<text class="bullet">· 备份/恢复为手动触发；删除操作的多端同步将在后续自动同步版本中提供。</text>
-			<text class="bullet">· 卸载小程序前请先备份；微信缓存清理可能清除本机数据。</text>
+			<text class="bullet">· 小程序在后台时无法定时运行；卸载或清缓存前请先手动备份。</text>
 		</view>
 
 		<view class="safe-bottom"></view>
@@ -76,6 +97,11 @@
 import { CLOUD_ENV_ID } from '@/services/cloud-config.js';
 import { getSyncStatus, backupAll, restoreAll } from '@/services/cloud-sync.js';
 import { ensureLogin } from '@/services/cloud-auth.js';
+import {
+	isAutoBackupEnabled,
+	setAutoBackupEnabled,
+	maybeAutoBackup,
+} from '@/services/cloud-auto.js';
 
 export default {
 	data() {
@@ -85,6 +111,9 @@ export default {
 			busy: false,
 			action: '',
 			progress: '',
+			autoBackup: false,
+			autoRunning: false,
+			autoTimer: null,
 		};
 	},
 	computed: {
@@ -96,6 +125,15 @@ export default {
 	},
 	onShow() {
 		this.refresh();
+		this.autoBackup = isAutoBackupEnabled();
+		this.startAutoTimer();
+		if (this.autoBackup) this.silentAuto();
+	},
+	onHide() {
+		this.stopAutoTimer();
+	},
+	onUnload() {
+		this.stopAutoTimer();
 	},
 	methods: {
 		async refresh() {
@@ -115,6 +153,47 @@ export default {
 			const msg = (e && (e.message || e.errMsg)) || String(e || '未知错误');
 			uni.showModal({ title, content: msg, showCancel: false, confirmText: '知道了' });
 		},
+		startAutoTimer() {
+			this.stopAutoTimer();
+			// 每分钟检查一次；是否真正备份由 cloud-auto 的 30 分钟节流决定。
+			this.autoTimer = setInterval(() => {
+				if (this.autoBackup && !this.busy && !this.autoRunning) {
+					this.silentAuto();
+				}
+			}, 60 * 1000);
+		},
+		stopAutoTimer() {
+			if (this.autoTimer) {
+				clearInterval(this.autoTimer);
+				this.autoTimer = null;
+			}
+		},
+		onToggleAuto(e) {
+			const enabled = !!(e && e.detail && e.detail.value);
+			this.autoBackup = enabled;
+			setAutoBackupEnabled(enabled);
+			if (enabled) {
+				uni.showToast({ title: '已开启，进入页面时将自动备份', icon: 'none' });
+				this.silentAuto(true);
+			} else {
+				uni.showToast({ title: '已关闭自动备份', icon: 'none' });
+			}
+		},
+		silentAuto(force) {
+			if (this.busy || this.autoRunning) return;
+			this.autoRunning = true;
+			maybeAutoBackup({ force: !!force })
+				.then((res) => {
+					if (res && !res.skipped && !res.error) {
+						return this.refresh();
+					}
+					return null;
+				})
+				.catch(() => {})
+				.finally(() => {
+					this.autoRunning = false;
+				});
+		},
 		async login() {
 			if (this.busy) return;
 			this.busy = true;
@@ -133,22 +212,39 @@ export default {
 				this.action = '';
 			}
 		},
-		async backup() {
+		backup() {
 			if (this.busy) return;
+			uni.showModal({
+				title: '备份并对齐',
+				content:
+					'将以本机数据为准同步到云端：新增和修改会上传，本机已删除的记录也会从云端备份中移除。确定继续？',
+				confirmText: '备份并对齐',
+				success: (r) => {
+					if (r.confirm) this.doBackup();
+				},
+			});
+		},
+		async doBackup() {
 			this.busy = true;
 			this.action = 'backup';
 			this.progress = '准备备份…';
 			uni.showLoading({ title: '备份中…', mask: true });
 			try {
-				const res = await backupAll((p) => {
-					this.progress = `正在同步 ${p.entity || ''}（累计 ${p.total} 条）`;
+				const res = await backupAll({
+					prune: true,
+					onProgress: (p) => {
+						const removed = p.removed ? `，清理云端旧记录 ${p.removed} 条` : '';
+						this.progress = `正在同步 ${p.entity || ''}（累计 ${p.total} 条${removed}）`;
+					},
 				});
 				uni.hideLoading();
 				this.progress = '';
 				await this.refresh();
+				const removedText =
+					res.deleted > 0 ? `\n同时移除了云端已删除的 ${res.deleted} 条旧记录。` : '';
 				uni.showModal({
 					title: '备份完成',
-					content: `共同步 ${res.total} 条记录（含 ${res.singles} 项档案/设置）。`,
+					content: `共同步 ${res.total} 条记录（含 ${res.singles} 项档案/设置）。${removedText}`,
 					showCancel: false,
 					confirmText: '好的',
 				});
@@ -304,6 +400,34 @@ export default {
 	line-height: 1.7;
 	color: $text-3;
 	margin-top: 14rpx;
+}
+.auto-box {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 26rpx;
+	padding-top: 24rpx;
+	border-top: 1rpx solid #eef0f5;
+}
+.auto-texts {
+	flex: 1;
+	padding-right: 20rpx;
+}
+.auto-title {
+	display: block;
+	font-size: 27rpx;
+	font-weight: 600;
+	color: #1f2430;
+	margin-bottom: 8rpx;
+}
+.auto-desc {
+	display: block;
+	font-size: 22rpx;
+	line-height: 1.6;
+	color: $text-3;
+}
+.auto-switch {
+	flex-shrink: 0;
 }
 .section-title {
 	display: block;

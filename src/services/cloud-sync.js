@@ -8,11 +8,20 @@
  *   - data      整条 JSON 记录
  * RLS 保证每个微信用户只能读写自己的行。
  *
- * 本期为“手动全量备份 + 全量恢复”：
- *   - 备份采用 upsert 合并上传，不会删除云端已有而本机已删的记录（删除同步在后续增量阶段）。
- *   - 恢复以云端为准，先清空本机对应表再整体写回；恢复完成后需重启小程序，
- *     避免各 Pinia store 内存中的旧数据覆盖刚写回的内容。
- *   - 图片/附件文件本身暂不上传，仅同步其中的文字字段与本地路径；跨设备图片需后续接入云存储。
+ * 备份的两种模式：
+ *   - 合并模式（prune=false，自动备份默认）：只 upsert 本机现存记录，不删除云端行。
+ *     即使本机读到空集合（例如存储异常/刚清缓存），也不会误删云端数据，最安全。
+ *   - 对齐模式（prune=true，用户手动「备份并对齐」）：upsert 后，把云端该 entity 下
+ *     存在、但本机已不存在的 record_id 分批删除，使云端备份成为本机的完整镜像，
+ *     这样本机删除的记录在恢复时不会“复活”。
+ *
+ * 恢复以云端为准，先清空本机对应表再整体写回；恢复完成后需重启小程序，
+ * 避免各 Pinia store 内存中的旧数据覆盖刚写回的内容。
+ *
+ * 注意：单例（profile/app_meta）只有固定 key 且没有删除入口，读取层在 App 端还会
+ * 把异常吞成 null，因此单例只做 upsert，不参与 prune 删除，避免误删档案。
+ *
+ * 图片/附件文件本身暂不上传，仅同步其中的文字字段与本地路径；跨设备图片需后续接入云存储。
  */
 import {
 	TABLES,
@@ -60,7 +69,7 @@ async function upsertRows(db, rows) {
 	}
 }
 
-/** 分页拉取某个 entity 下当前用户的全部未删除行（RLS 自动过滤 owner） */
+/** 分页拉取某个 entity 下当前用户的全部行（RLS 自动过滤 owner） */
 async function fetchEntityRows(db, entity) {
 	const all = [];
 	let start = 0;
@@ -86,38 +95,130 @@ async function fetchEntityRows(db, entity) {
 	return all;
 }
 
+/** 分页拉取某个 entity 下当前用户的全部 record_id（用于镜像 diff） */
+async function fetchEntityRecordIds(db, ownerId, entity) {
+	const ids = [];
+	let start = 0;
+	for (;;) {
+		let res;
+		try {
+			res = await db
+				.from(CLOUD_TABLE)
+				.select('record_id')
+				.eq('owner_id', ownerId)
+				.eq('entity', entity)
+				.range(start, start + PAGE_SIZE - 1);
+		} catch (e) {
+			throw new Error(errorMessage(e, '读取云端记录标识失败'));
+		}
+		if (res && res.error) {
+			throw new Error(errorMessage(res.error, '读取云端记录标识失败'));
+		}
+		const rows = (res && res.data) || [];
+		rows.forEach((r) => {
+			if (r && r.record_id !== undefined && r.record_id !== null) {
+				ids.push(String(r.record_id));
+			}
+		});
+		if (rows.length < PAGE_SIZE) break;
+		start += PAGE_SIZE;
+	}
+	return ids;
+}
+
+/** 分批删除某个 entity 下指定 record_id 的云端行（RLS delete 策略限定本人） */
+async function deleteRecordIds(db, ownerId, entity, ids) {
+	let removed = 0;
+	for (let i = 0; i < ids.length; i += BATCH_SIZE) {
+		const batch = ids.slice(i, i + BATCH_SIZE);
+		let res;
+		try {
+			res = await db
+				.from(CLOUD_TABLE)
+				.delete()
+				.eq('owner_id', ownerId)
+				.eq('entity', entity)
+				.in('record_id', batch);
+		} catch (e) {
+			throw new Error(errorMessage(e, '删除云端过期记录失败'));
+		}
+		if (res && res.error) {
+			throw new Error(errorMessage(res.error, '删除云端过期记录失败'));
+		}
+		removed += batch.length;
+	}
+	return removed;
+}
+
 /**
- * 全量备份本机数据到云端（合并 upsert）。
- * @param {(p:{phase:string, entity?:string, count?:number, total:number})=>void} [onProgress]
+ * 同步一张实体表：upsert 本机记录；prune 时删除云端残留 id。
+ * @returns {Promise<{count:number, removed:number}>}
  */
-export async function backupAll(onProgress) {
+async function syncTable(db, ownerId, entity, list, prune) {
+	const rows = (list || [])
+		.filter((r) => r && r.id !== undefined && r.id !== null)
+		.map((r) => ({
+			owner_id: ownerId,
+			entity,
+			record_id: String(r.id),
+			data: r,
+			deleted: false,
+		}));
+
+	if (rows.length) await upsertRows(db, rows);
+
+	let removed = 0;
+	if (prune) {
+		const localIds = new Set(rows.map((r) => r.record_id));
+		const cloudIds = await fetchEntityRecordIds(db, ownerId, entity);
+		const staleIds = cloudIds.filter((id) => !localIds.has(id));
+		if (staleIds.length) {
+			removed = await deleteRecordIds(db, ownerId, entity, staleIds);
+		}
+	}
+
+	return { count: rows.length, removed };
+}
+
+/**
+ * 全量备份本机数据到云端。
+ *
+ * @param {object|Function} [options]
+ *   兼容旧签名 backupAll(onProgress)。
+ * @param {boolean} [options.prune=false] 是否删除云端本机已不存在的记录（手动对齐时为 true）。
+ * @param {(p:{phase:string, entity?:string, count?:number, removed?:number, total:number})=>void} [options.onProgress]
+ */
+export async function backupAll(options) {
+	let opts = options;
+	if (typeof options === 'function') {
+		opts = { onProgress: options };
+	}
+	opts = opts || {};
+	const prune = opts.prune === true;
+	const onProgress = typeof opts.onProgress === 'function' ? opts.onProgress : null;
+
 	const { uid } = await ensureLogin();
 	const db = rdb();
 
 	const detail = {};
 	let total = 0;
+	let deleted = 0;
 
 	// 1. 实体表
 	for (const entity of TABLES) {
+		// getAll 失败会 reject 并中止备份，不会带着“空集合”继续执行删除，避免误清云端。
 		const list = (await getAll(entity)) || [];
-		const rows = list
-			.filter((r) => r && r.id !== undefined && r.id !== null)
-			.map((r) => ({
-				owner_id: uid,
-				entity,
-				record_id: String(r.id),
-				data: r,
-				deleted: false,
-			}));
+		const { count, removed } = await syncTable(db, uid, entity, list, prune);
 
-		if (rows.length) await upsertRows(db, rows);
-
-		detail[entity] = rows.length;
-		total += rows.length;
-		if (onProgress) onProgress({ phase: 'table', entity, count: rows.length, total });
+		detail[entity] = count;
+		total += count;
+		deleted += removed;
+		if (onProgress) {
+			onProgress({ phase: 'table', entity, count, removed, total });
+		}
 	}
 
-	// 2. 单例（profile / app_meta）
+	// 2. 单例（profile / app_meta）：仅 upsert，不做删除
 	let singles = 0;
 	for (const key of SINGLE_KEYS) {
 		const value = await getSingle(key);
@@ -134,7 +235,7 @@ export async function backupAll(onProgress) {
 		]);
 		singles += 1;
 		total += 1;
-		if (onProgress) onProgress({ phase: 'single', entity: key, count: 1, total });
+		if (onProgress) onProgress({ phase: 'single', entity: key, count: 1, removed: 0, total });
 	}
 
 	const at = Date.now();
@@ -144,7 +245,7 @@ export async function backupAll(onProgress) {
 		// 记录时间失败不影响备份结果
 	}
 
-	return { uid, total, tables: detail, singles, at };
+	return { uid, total, singles, deleted, prune, tables: detail, at };
 }
 
 /**
