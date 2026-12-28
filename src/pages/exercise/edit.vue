@@ -15,6 +15,7 @@
 				<image-picker
 					:images="form.images || []"
 					:suggest-keyword="form.name"
+					scene="sport"
 					@change="onImagesChange"
 				/>
 			</view>

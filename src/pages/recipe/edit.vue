@@ -16,6 +16,7 @@
 				<image-picker
 					:images="form.images || []"
 					:suggest-keyword="form.title"
+					scene="food"
 					@change="onImagesChange"
 				/>
 			</view>

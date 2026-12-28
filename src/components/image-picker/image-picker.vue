@@ -4,6 +4,7 @@
 			<view v-for="(src, i) in list" :key="i" class="ip-cell">
 				<image class="ip-pic" :src="src" mode="aspectFill" @click="onPreview(i)" />
 				<view v-if="i === 0" class="ip-cover"><text>封面</text></view>
+				<view class="ip-replace" @click.stop="onReplace(i)"><text>换</text></view>
 				<view class="ip-del" @click.stop="onRemove(i)"><text>×</text></view>
 			</view>
 
@@ -13,8 +14,52 @@
 			</view>
 		</view>
 
+		<!-- AI 生成面板 -->
+		<view v-if="panel === 'ai'" class="os-panel">
+			<view v-if="replaceIndex >= 0" class="replace-tip">
+				正在替换第 {{ replaceIndex + 1 }} 张
+				<text class="replace-cancel" @click="cancelReplace">取消</text>
+			</view>
+
+			<textarea
+				v-model="aiPrompt"
+				class="ai-input"
+				placeholder="描述想要的画面，例如：一盘色泽红亮的番茄炒蛋"
+				placeholder-class="os-ph"
+				maxlength="800"
+				auto-height
+			/>
+
+			<view class="ai-actions">
+				<view class="os-go" :class="{ disabled: generating }" @click="generate">
+					{{ generating ? '生成中…' : 'AI 生成' }}
+				</view>
+				<text class="os-hide" @click="closePanel">收起</text>
+			</view>
+
+			<view v-if="generating" class="os-status">AI 绘制中，通常需要 5~15 秒，请勿关闭页面…</view>
+			<view v-else-if="aiError" class="os-status err">{{ aiError }}</view>
+
+			<view v-if="aiUrl && !generating" class="ai-result">
+				<image class="ai-img" :src="aiUrl" mode="widthFix" @click="previewAi" />
+				<view class="ai-btns">
+					<view class="ai-use" @click="useAi">使用这张</view>
+					<view class="ai-retry" @click="generate">重新生成</view>
+				</view>
+			</view>
+
+			<view class="os-foot">
+				<text class="os-attr">由 AI 生成，效果仅供参考；也可用相册或链接图替换</text>
+			</view>
+		</view>
+
 		<!-- 联网图库搜索面板 -->
-		<view v-if="online" class="os-panel">
+		<view v-if="panel === 'stock'" class="os-panel">
+			<view v-if="replaceIndex >= 0" class="replace-tip">
+				正在替换第 {{ replaceIndex + 1 }} 张
+				<text class="replace-cancel" @click="cancelReplace">取消</text>
+			</view>
+
 			<view class="os-bar">
 				<input
 					v-model="keyword"
@@ -31,7 +76,7 @@
 				<view v-if="results.length" class="os-grid">
 					<view v-for="p in results" :key="p.source + p.id" class="os-cell" @click="pickOnline(p)">
 						<image class="os-img" :src="p.thumb" mode="aspectFill" lazy-load />
-						<view class="os-pick">＋</view>
+						<view class="os-pick">{{ replaceIndex >= 0 ? '换' : '＋' }}</view>
 					</view>
 				</view>
 
@@ -48,8 +93,8 @@
 			</scroll-view>
 
 			<view class="os-foot">
-				<text class="os-attr">图片来自 {{ provider || 'Pixabay / Pexels' }}，点击即可添加</text>
-				<text class="os-hide" @click="online = false">收起</text>
+				<text class="os-attr">图片来自 {{ provider || 'Pixabay / Pexels' }}，点击即可{{ replaceIndex >= 0 ? '替换' : '添加' }}</text>
+				<text class="os-hide" @click="closePanel">收起</text>
 			</view>
 		</view>
 	</view>
@@ -58,12 +103,13 @@
 <script>
 import { chooseLocalImages, previewImages, isNetworkUrl } from '@/utils/file.js';
 import { searchOnlineImages } from '@/services/image-search.js';
+import { generateImage } from '@/services/image-generate.js';
 
 /**
  * 生活库通用图片选择器（美食 / 运动）。
  * 仅维护字符串数组（本地持久路径或网络 URL），通过 change 事件回传，
  * 不直接读写 store，方便父组件在保存时统一入库。
- * 来源：拍照/相册、联网正版图库（云函数代理）、网络图片链接。
+ * 来源：拍照/相册、AI 生成、联网正版图库、网络图片链接；支持替换指定位置。
  */
 export default {
 	name: 'ImagePicker',
@@ -76,15 +122,25 @@ export default {
 			type: Number,
 			default: 9,
 		},
-		// 父页面可传入菜名/运动名作为搜索默认词
+		// 父页面传入菜名/运动名，作为搜索词与 AI 默认描述
 		suggestKeyword: {
 			type: String,
 			default: '',
 		},
+		// food | sport，决定 AI 提示词模板
+		scene: {
+			type: String,
+			default: 'food',
+		},
 	},
 	data() {
 		return {
-			online: false,
+			// '' | 'ai' | 'stock'
+			panel: '',
+			// -1 表示追加；>=0 表示要替换的图片下标
+			replaceIndex: -1,
+
+			// 图库搜索
 			keyword: '',
 			results: [],
 			page: 1,
@@ -94,6 +150,12 @@ export default {
 			searching: false,
 			loadingMore: false,
 			errorMsg: '',
+
+			// AI 生成
+			aiPrompt: '',
+			aiUrl: '',
+			aiError: '',
+			generating: false,
 		};
 	},
 	computed: {
@@ -105,35 +167,124 @@ export default {
 		emitChange(next) {
 			this.$emit('change', next);
 		},
+
+		/* ---------- 来源选择 ---------- */
 		onAdd() {
+			this.openSourceSheet(-1);
+		},
+		onReplace(i) {
+			this.openSourceSheet(i);
+		},
+		openSourceSheet(targetIndex) {
 			uni.showActionSheet({
-				itemList: ['拍照 / 相册', '联网搜索图片', '添加网络图片链接'],
+				itemList: ['拍照 / 相册', 'AI 生成图片', '联网搜索图片', '添加网络图片链接'],
 				success: (res) => {
+					this.replaceIndex = targetIndex;
 					if (res.tapIndex === 0) this.chooseAlbum();
-					else if (res.tapIndex === 1) this.openOnline();
-					else if (res.tapIndex === 2) this.promptUrl();
+					else if (res.tapIndex === 1) this.openAi();
+					else if (res.tapIndex === 2) this.openStock();
+					else if (res.tapIndex === 3) this.promptUrl();
+				},
+				fail: () => {
+					this.replaceIndex = -1;
 				},
 			});
 		},
+		cancelReplace() {
+			this.replaceIndex = -1;
+			this.panel = '';
+		},
+		closePanel() {
+			this.panel = '';
+			this.replaceIndex = -1;
+		},
+
+		/**
+		 * 统一写入：替换模式覆盖指定下标，否则追加。
+		 * 返回是否为替换操作。
+		 */
+		commitImage(url) {
+			if (!url) return false;
+			const next = this.list.slice();
+			const replacing = this.replaceIndex >= 0 && this.replaceIndex < next.length;
+			if (replacing) {
+				next.splice(this.replaceIndex, 1, url);
+				this.emitChange(next);
+				uni.showToast({ title: '已替换', icon: 'none' });
+			} else {
+				if (next.length >= this.max) {
+					uni.showToast({ title: `最多 ${this.max} 张`, icon: 'none' });
+					this.replaceIndex = -1;
+					return false;
+				}
+				next.push(url);
+				this.emitChange(next);
+				uni.showToast({ title: '已添加，可继续选择', icon: 'none' });
+			}
+			this.replaceIndex = -1;
+			return replacing;
+		},
+
+		/* ---------- 相册 ---------- */
 		async chooseAlbum() {
-			const remain = this.max - this.list.length;
-			if (remain <= 0) {
+			const replacing = this.replaceIndex >= 0;
+			const count = replacing ? 1 : this.max - this.list.length;
+			if (!replacing && count <= 0) {
 				uni.showToast({ title: `最多 ${this.max} 张`, icon: 'none' });
+				this.replaceIndex = -1;
 				return;
 			}
 			try {
-				const paths = await chooseLocalImages(remain);
+				const paths = await chooseLocalImages(count);
 				if (paths && paths.length) {
-					this.emitChange(this.list.concat(paths));
+					if (replacing) {
+						this.commitImage(paths[0]);
+					} else {
+						this.emitChange(this.list.concat(paths));
+					}
+				} else {
+					this.replaceIndex = -1;
 				}
 			} catch (e) {
+				this.replaceIndex = -1;
 				if (e && e.errMsg && e.errMsg.indexOf('cancel') === -1) {
 					uni.showToast({ title: '选择图片失败', icon: 'none' });
 				}
 			}
 		},
-		openOnline() {
-			this.online = true;
+
+		/* ---------- 网络链接 ---------- */
+		promptUrl() {
+			uni.showModal({
+				title: this.replaceIndex >= 0 ? '替换为网络图片' : '网络图片链接',
+				editable: true,
+				placeholderText: 'https://...',
+				success: (r) => {
+					if (!r.confirm) {
+						this.replaceIndex = -1;
+						return;
+					}
+					const url = (r.content || '').trim();
+					if (!url) {
+						this.replaceIndex = -1;
+						return;
+					}
+					if (!isNetworkUrl(url)) {
+						uni.showToast({ title: '请输入 http(s) 图片地址', icon: 'none' });
+						this.replaceIndex = -1;
+						return;
+					}
+					this.commitImage(url);
+				},
+				fail: () => {
+					this.replaceIndex = -1;
+				},
+			});
+		},
+
+		/* ---------- 图库搜索 ---------- */
+		openStock() {
+			this.panel = 'stock';
 			if (!this.keyword && this.suggestKeyword) {
 				this.keyword = String(this.suggestKeyword);
 			}
@@ -181,35 +332,77 @@ export default {
 			this.doSearch(false);
 		},
 		pickOnline(p) {
-			if (this.list.length >= this.max) {
-				uni.showToast({ title: `最多 ${this.max} 张`, icon: 'none' });
+			if (!p || !p.url) return;
+			const replaced = this.commitImage(p.url);
+			if (replaced) this.panel = '';
+		},
+
+		/* ---------- AI 生成 ---------- */
+		buildDefaultPrompt() {
+			const name = (this.suggestKeyword || '').trim();
+			if (this.scene === 'sport') {
+				const subject = name ? `「${name}」` : '健身运动';
+				return (
+					`${subject}健身运动动作示范，人物姿态标准、结构自然，` +
+					'明亮简洁的运动场景，健康积极，高清写实，构图居中，无文字无水印'
+				);
+			}
+			const dish = name ? `一盘${name}` : '一道家常美食';
+			return (
+				`${dish}，美食摄影，色泽诱人，新鲜食材，自然柔和光线，浅景深，` +
+				'高清细节，盛放在合适餐具中，画面干净有食欲，无文字无水印'
+			);
+		},
+		openAi() {
+			this.panel = 'ai';
+			if (!this.aiPrompt) this.aiPrompt = this.buildDefaultPrompt();
+			if (this.replaceIndex >= 0) {
+				this.aiUrl = '';
+				this.aiError = '';
+			}
+		},
+		async generate() {
+			if (this.generating) return;
+			const prompt = (this.aiPrompt || '').trim();
+			if (!prompt) {
+				uni.showToast({ title: '请先描述画面', icon: 'none' });
 				return;
 			}
-			if (!p || !p.url) return;
-			this.emitChange(this.list.concat([p.url]));
-			uni.showToast({ title: '已添加，可继续选择', icon: 'none' });
+			this.generating = true;
+			this.aiError = '';
+			this.aiUrl = '';
+			try {
+				const res = await generateImage({
+					prompt,
+					name: this.suggestKeyword,
+					scene: this.scene,
+					size: '1024x1024',
+				});
+				this.aiUrl = res.url;
+			} catch (e) {
+				this.aiError = (e && e.message) || '生成失败，请稍后重试。';
+				if (e && e.code === 'NO_KEY') {
+					uni.showModal({
+						title: 'AI 生图未配置',
+						content: this.aiError,
+						showCancel: false,
+						confirmText: '知道了',
+					});
+				}
+			} finally {
+				this.generating = false;
+			}
 		},
-		promptUrl() {
-			uni.showModal({
-				title: '网络图片链接',
-				editable: true,
-				placeholderText: 'https://...',
-				success: (r) => {
-					if (!r.confirm) return;
-					const url = (r.content || '').trim();
-					if (!url) return;
-					if (!isNetworkUrl(url)) {
-						uni.showToast({ title: '请输入 http(s) 图片地址', icon: 'none' });
-						return;
-					}
-					if (this.list.length >= this.max) {
-						uni.showToast({ title: `最多 ${this.max} 张`, icon: 'none' });
-						return;
-					}
-					this.emitChange(this.list.concat([url]));
-				},
-			});
+		useAi() {
+			if (!this.aiUrl) return;
+			const replaced = this.commitImage(this.aiUrl);
+			if (replaced) this.panel = '';
 		},
+		previewAi() {
+			if (this.aiUrl) previewImages([this.aiUrl], this.aiUrl);
+		},
+
+		/* ---------- 删除 / 预览 ---------- */
 		onRemove(i) {
 			uni.showModal({
 				title: '移除图片',
@@ -272,6 +465,19 @@ export default {
 	background: rgba(0, 0, 0, 0.55);
 	border-radius: 50%;
 }
+.ip-replace {
+	position: absolute;
+	right: 4rpx;
+	bottom: 4rpx;
+	padding: 0 12rpx;
+	height: 32rpx;
+	line-height: 32rpx;
+	text-align: center;
+	font-size: 20rpx;
+	color: #fff;
+	background: rgba(0, 0, 0, 0.55);
+	border-radius: 16rpx;
+}
 .ip-add {
 	display: flex;
 	flex-direction: column;
@@ -290,13 +496,28 @@ export default {
 	font-size: 22rpx;
 }
 
-/* 联网搜索面板 */
+/* 通用面板 */
 .os-panel {
 	margin-top: 18rpx;
 	border: 1rpx solid #eee;
 	border-radius: 16rpx;
 	padding: 16rpx;
 	background: #fcfcfc;
+}
+.replace-tip {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-bottom: 12rpx;
+	padding: 10rpx 16rpx;
+	font-size: 24rpx;
+	color: #8a5a00;
+	background: #fff6e0;
+	border-radius: 10rpx;
+}
+.replace-cancel {
+	color: #4c8bf5;
+	font-size: 24rpx;
 }
 .os-bar {
 	display: flex;
@@ -319,7 +540,7 @@ export default {
 	flex-shrink: 0;
 	height: 68rpx;
 	line-height: 68rpx;
-	padding: 0 28rpx;
+	padding: 0 32rpx;
 	font-size: 26rpx;
 	color: #fff;
 	background: #4c8bf5;
@@ -353,14 +574,15 @@ export default {
 	position: absolute;
 	right: 8rpx;
 	bottom: 8rpx;
-	width: 40rpx;
+	min-width: 40rpx;
 	height: 40rpx;
-	line-height: 36rpx;
+	padding: 0 8rpx;
+	line-height: 40rpx;
 	text-align: center;
 	color: #fff;
-	font-size: 30rpx;
+	font-size: 26rpx;
 	background: rgba(0, 0, 0, 0.5);
-	border-radius: 50%;
+	border-radius: 20rpx;
 }
 .os-status {
 	padding: 40rpx 20rpx;
@@ -396,5 +618,55 @@ export default {
 	font-size: 24rpx;
 	color: #888;
 	padding: 6rpx 10rpx;
+}
+
+/* AI 面板 */
+.ai-input {
+	width: 100%;
+	box-sizing: border-box;
+	min-height: 132rpx;
+	padding: 16rpx 20rpx;
+	font-size: 26rpx;
+	line-height: 1.5;
+	background: #fff;
+	border: 1rpx solid #e5e5e5;
+	border-radius: 14rpx;
+}
+.ai-actions {
+	display: flex;
+	align-items: center;
+	justify-content: space-between;
+	margin-top: 14rpx;
+}
+.ai-result {
+	margin-top: 16rpx;
+}
+.ai-img {
+	width: 100%;
+	border-radius: 14rpx;
+	background: #eee;
+}
+.ai-btns {
+	display: flex;
+	gap: 16rpx;
+	margin-top: 14rpx;
+}
+.ai-use,
+.ai-retry {
+	flex: 1;
+	height: 76rpx;
+	line-height: 76rpx;
+	text-align: center;
+	font-size: 28rpx;
+	border-radius: 38rpx;
+}
+.ai-use {
+	color: #fff;
+	background: #4c8bf5;
+}
+.ai-retry {
+	color: #4c8bf5;
+	background: #fff;
+	border: 1rpx solid #cdddff;
 }
 </style>
