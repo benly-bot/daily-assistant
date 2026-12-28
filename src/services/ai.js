@@ -6,8 +6,8 @@
  * 其他端（H5/App）暂不支持云函数调用，给出明确提示
  */
 
-// 若有多个云环境，可在此填入环境 ID；只有一个默认环境时留空即可
-const CLOUD_ENV_ID = '';
+// 微信云开发环境 ID（云开发控制台 -> 环境设置）
+const CLOUD_ENV_ID = 'daily-d1ghkhqqi5fef5032';
 
 let cloudReady = false;
 // #ifdef MP-WEIXIN
