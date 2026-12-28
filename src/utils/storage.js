@@ -181,4 +181,4 @@ export function setSingle(key, value) {
 	return Promise.resolve();
 }
 
-export { isApp, TABLES };
+export { isApp, TABLES, SINGLE_KEYS };

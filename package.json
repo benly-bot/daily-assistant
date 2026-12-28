@@ -37,6 +37,8 @@
     "build:quickapp-webview-union": "uni build -p quickapp-webview-union"
   },
   "dependencies": {
+    "@cloudbase/adapter-uni-app": "^1.2.1",
+    "@cloudbase/js-sdk": "^3.12.1",
     "@dcloudio/uni-app": "3.0.0-5030420261029002",
     "@dcloudio/uni-app-harmony": "3.0.0-5030420261029002",
     "@dcloudio/uni-app-plus": "3.0.0-5030420261029002",

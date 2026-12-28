@@ -59,6 +59,11 @@
 				<text class="menu-label">数据与存储</text>
 				<text class="menu-arrow">›</text>
 			</view>
+			<view class="menu-item" @click="goPage('/pages/cloud/sync')">
+				<text class="menu-ico">☁️</text>
+				<text class="menu-label">云备份与多端同步</text>
+				<text class="menu-arrow">›</text>
+			</view>
 			<view class="menu-item" @click="showAbout">
 				<text class="menu-ico">ℹ️</text>
 				<text class="menu-label">关于应用</text>
@@ -66,7 +71,7 @@
 			</view>
 		</view>
 
-		<text class="local-note">V1 纯本地运行，数据仅保存在本设备，不上传服务器</text>
+		<text class="local-note">数据默认仅保存在本设备；如需换机或多端使用，可在「云备份与多端同步」中手动备份（按微信账号隔离）</text>
 		<view class="safe-bottom"></view>
 	</view>
 </template>

@@ -102,6 +102,12 @@
 			"style": {
 				"navigationBarTitleText": "作息时间块"
 			}
+		},
+		{
+			"path": "pages/cloud/sync",
+			"style": {
+				"navigationBarTitleText": "云备份与同步"
+			}
 		}
 	],
 	"tabBar": {
