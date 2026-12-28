@@ -13,7 +13,11 @@
 
 			<view class="field">
 				<text class="label">图片（选填，第一张为封面）</text>
-				<image-picker :images="form.images || []" @change="onImagesChange" />
+				<image-picker
+					:images="form.images || []"
+					:suggest-keyword="form.title"
+					@change="onImagesChange"
+				/>
 			</view>
 
 			<view class="row2">

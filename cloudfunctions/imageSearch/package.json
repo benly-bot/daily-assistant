@@ -1,0 +1,7 @@
+{
+  "name": "imageSearch",
+  "version": "1.0.0",
+  "description": "生活库配图搜索（Pixabay/Pexels 服务端代理）",
+  "main": "index.js",
+  "dependencies": {}
+}
