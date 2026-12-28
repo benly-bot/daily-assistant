@@ -64,7 +64,7 @@
 					<view class="auto-texts">
 						<text class="auto-title">自动备份</text>
 						<text class="auto-desc">
-							开启后，进入本页且距上次成功备份超过 30 分钟时，在后台静默新增/更新（不会自动删除云端记录）。
+							开启后，打开小程序、回到前台或停留在本页时，若距上次成功备份超过 30 分钟，会在后台静默新增/更新（不会自动删除云端记录）。需先在本页登录并成功备份过一次。
 						</text>
 					</view>
 					<switch
@@ -86,7 +86,7 @@
 			<text class="bullet">· 自动备份仅做新增/更新，不删除云端数据，避免本机临时空数据误清备份。</text>
 			<text class="bullet">· 更换手机或多台设备交替使用时，请先在旧设备手动备份，再在新设备恢复；备份以当前设备为准。</text>
 			<text class="bullet">· 图片/附件文件本期暂不跨设备同步，仅保留记录中的路径；换设备后图片可能无法显示。</text>
-			<text class="bullet">· 小程序在后台时无法定时运行；卸载或清缓存前请先手动备份。</text>
+			<text class="bullet">· 自动备份在打开小程序、回到前台或进入本页时按 30 分钟节流触发，小程序在后台时不会定时运行；卸载或清缓存前请先手动备份。</text>
 		</view>
 
 		<view class="safe-bottom"></view>
@@ -173,7 +173,7 @@ export default {
 			this.autoBackup = enabled;
 			setAutoBackupEnabled(enabled);
 			if (enabled) {
-				uni.showToast({ title: '已开启，进入页面时将自动备份', icon: 'none' });
+				uni.showToast({ title: '已开启，打开或回到小程序时将自动备份', icon: 'none' });
 				this.silentAuto(true);
 			} else {
 				uni.showToast({ title: '已关闭自动备份', icon: 'none' });
